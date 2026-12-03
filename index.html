@@ -1,0 +1,98 @@
+﻿<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ESP32-CAM Viewer</title>
+<style>
+  body{background:#0f172a;color:#f8fafc;font-family:system-ui,sans-serif;margin:0;padding:20px;text-align:center}
+  .top{max-width:760px;margin:0 auto 16px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+  input[type=text]{padding:8px 12px;border-radius:6px;border:1px solid #334155;background:#1e293b;color:#fff;width:220px}
+  button{background:#3b82f6;color:#fff;border:none;padding:8px 16px;border-radius:6px;cursor:pointer;font-weight:600}
+  button.sec{background:#475569}
+  .player{max-width:760px;margin:0 auto 24px;background:#1e293b;padding:14px;border-radius:12px}
+  #stage{width:100%;max-height:500px;object-fit:contain;border-radius:8px;background:#000;display:block}
+  .controls{display:flex;gap:12px;justify-content:center;align-items:center;margin-top:12px;flex-wrap:wrap}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;max-width:1000px;margin:0 auto}
+  .card{background:#1e293b;padding:8px;border-radius:8px;font-size:.85rem}
+  .card img{width:100%;height:125px;object-fit:cover;border-radius:4px;cursor:pointer;display:block;margin-bottom:4px}
+</style>
+</head>
+<body>
+  <div class="top">
+    <input type="text" id="camIp" placeholder="IP камеры (напр. 192.168.100.48)">
+    <button onclick="connectCam()">Подключиться</button>
+    <span id="status" style="align-self:center;color:#94a3b8;font-size:.9rem"></span>
+  </div>
+
+  <div class="player">
+    <img id="stage" src="" alt="Нет соединения с камерой">
+    <div class="controls">
+      <button onclick="togglePlay()" id="playBtn">Пауза</button>
+      <button class="sec" onclick="step(-1)">◀</button>
+      <button class="sec" onclick="step(1)">▶</button>
+      <label>Скорость: <input type="range" id="fps" min="1" max="15" value="4" oninput="updateSpeed()"> <span id="fpsVal">4</span> FPS</label>
+      <span id="counter">0 / 0</span>
+    </div>
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+<script>
+let baseUrl = localStorage.getItem('esp_ip') || '';
+if (baseUrl) document.getElementById('camIp').value = baseUrl;
+
+let photos = [], idx = 0, timer = null, playing = true;
+
+function connectCam() {
+  let val = document.getElementById('camIp').value.trim().replace(/\/+$/, '');
+  if (!val) return;
+  if (!val.startsWith('http')) val = 'http://' + val;
+  baseUrl = val;
+  localStorage.setItem('esp_ip', baseUrl);
+  loadPhotos();
+}
+
+async function loadPhotos() {
+  if (!baseUrl) return;
+  const st = document.getElementById('status');
+  st.innerText = 'Загрузка...';
+  try {
+    const r = await fetch(baseUrl + '/api/list');
+    photos = await r.json();
+    const g = document.getElementById('grid');
+    g.innerHTML = '';
+    photos.forEach((name, i) => {
+      g.innerHTML += `<div class="card"><img src="${baseUrl}/img/${name}" loading="lazy" onclick="showFrame(${i}, true)"><div>${name}</div></div>`;
+    });
+    if (photos.length > 0) {
+      st.innerText = `Кадров: ${photos.length}`;
+      showFrame(0, false);
+      startLoop();
+    } else {
+      st.innerText = 'На карте пока нет фото';
+    }
+  } catch (e) {
+    st.innerText = 'Ошибка доступа (проверь IP и HTTP)';
+  }
+}
+
+function showFrame(i, pause = false) {
+  if (pause && playing) togglePlay();
+  idx = (i + photos.length) % photos.length;
+  document.getElementById('stage').src = baseUrl + '/img/' + photos[idx];
+  document.getElementById('counter').innerText = `${idx + 1} / ${photos.length}`;
+}
+
+function step(dir) { if (photos.length) showFrame(idx + dir, true); }
+function startLoop() {
+  clearInterval(timer);
+  timer = setInterval(() => { if (playing && photos.length > 1) showFrame(idx + 1, false); }, 1000 / document.getElementById('fps').value);
+}
+function togglePlay() { playing = !playing; document.getElementById('playBtn').innerText = playing ? 'Пауза' : 'Пуск'; }
+function updateSpeed() { document.getElementById('fpsVal').innerText = document.getElementById('fps').value; startLoop(); }
+
+if (baseUrl) loadPhotos();
+</script>
+</body>
+</html>
